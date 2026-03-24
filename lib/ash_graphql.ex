@@ -184,6 +184,7 @@ defmodule AshGraphql do
       end
 
       for {domain, resources, first?} <- domains do
+        unless Code.ensure_loaded?(Module.concat(domain, AshTypes)) do
         defmodule Module.concat(domain, AshTypes) do
           @moduledoc false
           alias Absinthe.{Blueprint, Phase, Pipeline}
@@ -355,17 +356,24 @@ defmodule AshGraphql do
 
             new_defs =
               List.update_at(blueprint_with_subscriptions.schema_definitions, 0, fn schema_def ->
+                existing_ids = MapSet.new(schema_def.type_definitions, & &1.identifier)
+
+                new_types =
+                  (type_definitions ++ managed_relationship_types)
+                  |> Enum.reject(fn type -> MapSet.member?(existing_ids, type.identifier) end)
+
                 %{
                   schema_def
                   | type_definitions:
-                      schema_def.type_definitions ++
-                        type_definitions ++ managed_relationship_types
+                      schema_def.type_definitions ++ new_types
                 }
               end)
 
             {:ok, %{blueprint_with_subscriptions | schema_definitions: new_defs}}
           end
         end
+
+        end # unless Code.ensure_loaded?
 
         if first? do
           Code.eval_quoted(auto_import_types, [], __ENV__)
